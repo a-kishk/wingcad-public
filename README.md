@@ -11,7 +11,7 @@ so that the slicer can print it as one continuous extrusion. wingcad builds each
 thin slits cut in from the skin, and the slicer prints every slit as a double-walled rib. The guide explains
 the reasoning behind each design choice and shows how to build the same parts by hand in SolidWorks.
 
-Ailerons (guide 1.6), a servo pocket (1.7) and end caps are optional extras.
+Ailerons (guide  section 1.6), a servo pocket (1.7) and end caps are optional extras.
 
 ## Commands
 
@@ -58,13 +58,11 @@ Download an installer from the [latest release](https://github.com/a-kishk/wingc
 and run it. It needs no admin rights and no Python, since it brings its own Python 3.12.
 
 * [wingcad-setup.exe](https://github.com/a-kishk/wingcad-public/releases/latest/download/wingcad-setup.exe)
-  exports STL and is the one most people want.
+  exports STL only (lighter). 
 * [wingcad-setup-full.exe](https://github.com/a-kishk/wingcad-public/releases/latest/download/wingcad-setup-full.exe)
   adds STEP export (OpenCascade) and is a bigger download.
 
-Both can build SolidWorks parts on a PC that has SolidWorks installed. The newest build of main, made after
-every merge but not yet released, is in the [dev pre-release](https://github.com/a-kishk/wingcad-public/releases/tag/dev).
-To update, or to switch between the two installers, run the new one over the old install.
+Both can build SolidWorks parts on a PC that has SolidWorks installed.
 
 wingcad installs for your user only, into `%LOCALAPPDATA%\Programs\wingcad`, with a Start menu shortcut
 (a desktop shortcut and the `wingcad` command on PATH are optional). It works in `Documents\wingcad`, which
@@ -186,10 +184,7 @@ spar, then a column every `front_pitch` mm ahead of it and every `rear_pitch` mm
 twice the column spacing wide, so a spacing of 10 gives the guide's 20 mm squares. `origin_z` shifts the
 whole pattern along the span.
 
-* `diamond` uses the diagonals only.
-* `truss` (default) adds a spanwise rib along every node column (guide 1.3, figure 9).
-* `honeycomb` uses the same columns as cell corners, with spanwise walls `wall` mm long on alternate
-  columns joined by slanted walls; leaving `wall` blank gives regular hexagons at 60 degrees.
+
 * `freehand` takes your own straight ribs, drawn in the window's planform or listed in the spec as
   `lines: [[x0, z0, x1, z1], ...]` (mm behind the front spar, mm from the root) with full-depth discs in
   `pillar_discs: [[x, z, radius], ...]`. Editing a grid in the planform switches it to freehand.
