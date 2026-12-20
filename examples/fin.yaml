@@ -1,0 +1,25 @@
+# Fin with a rudder, as a starting point for a tail. Symmetric NACA 0010, a 6 mm spar rod into the
+# fuselage, and the rudder built by the aileron machinery from the root (the bottom) up. One half
+# only: a fin is not mirrored. The rudder's parts are named aileron1, ... since it is built as an
+# aileron.
+name: fin
+airfoil: naca0010
+span: 200
+root_chord: 170
+tip_chord: 115
+spar:
+  chord_fraction: 0.25
+  rod: 6.0
+  rear: null              # no rear spar: the rudder cove runs from the root
+aileron:
+  enabled: true
+  hinge_line: chords
+  start: 0
+  span: 175
+  chord_start: 55
+  chord_end: 42
+  axle: 2.0
+  socket: 15
+ribs:
+  front_pitch: 12
+  rear_pitch: 20

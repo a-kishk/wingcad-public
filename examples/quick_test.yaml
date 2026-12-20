@@ -1,0 +1,21 @@
+# Small, fast wing used by the tests.
+name: quick_test
+airfoil: naca2415
+span: 200
+root_chord: 200
+tip_chord: 160
+incidence_root: 3.0
+spar:
+  chord_fraction: 0.28
+  rod: 16.0
+  rear:
+    offset: 50.0
+    depth: 40.0
+pieces:
+  cuts: [100]
+ribs:
+  front_pitch: 15
+  rear_pitch: 30
+  pillar_lines: [0, 60]
+resolution:
+  section_points: 240

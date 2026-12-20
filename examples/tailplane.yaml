@@ -1,0 +1,27 @@
+# Tailplane half with an elevator, as a starting point for a tail. Symmetric NACA 0010, a 6 mm spar
+# rod, and the elevator built by the aileron machinery from the root out: build the right and left
+# halves (pieces.sides: both) and join the two elevator halves across the fuselage. The elevator's
+# parts are named aileron1, ... and its end cap aileron_cap, since it is built as an aileron.
+name: tailplane
+airfoil: naca0010
+span: 300
+root_chord: 150
+tip_chord: 115
+spar:
+  chord_fraction: 0.25
+  rod: 6.0
+  rear: null              # no rear spar: the elevator cove runs from the root
+pieces:
+  sides: both
+aileron:
+  enabled: true
+  hinge_line: chords
+  start: 0
+  span: 270
+  chord_start: 45
+  chord_end: 40
+  axle: 2.0
+  socket: 15
+ribs:
+  front_pitch: 12
+  rear_pitch: 20

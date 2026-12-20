@@ -1,0 +1,34 @@
+# Small wing for the STEP smoke test in CI: two short MK3-like pieces that still have everything the
+# STEP backend builds: the plug and sleeve at the cut, the rear spar ending inside piece 1 (a second rib
+# zone), full-depth pillars, spar holes and slits, a panel break in piece 1 (the planform bends there),
+# and in piece 2 an aileron cut-out with a servo pocket; the aileron part goes to STEP too.
+name: step_test
+airfoil: mk3
+span: 240
+root_chord: 300
+tip_chord: 285
+incidence_root: 8.6
+scale_center: [9.0, 7.6]
+sections:
+  - {z: 70, chord: 290, le: 4.0, incidence: 8.0}
+spar:
+  chord_fraction: 0.2933
+  height_fraction: 0.0758
+  rod: 16.45
+  rear:
+    offset: 80.0
+    depth: 50.0
+pieces:
+  cuts: [120]
+  sides: both             # the left half's STEP is the mirror image written next to it
+ribs:
+  pattern: truss
+aileron:
+  enabled: true
+  start: 175.0
+  span: 45.0
+  chord_start: 100.0
+  chord_end: 95.0
+servo:
+  enabled: true
+  end: inboard

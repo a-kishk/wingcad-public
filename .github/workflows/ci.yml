@@ -1,0 +1,251 @@
+# Three tiers:
+#   fast        every PR and push to main: the test suite, then the MK3 example and its variants built to
+#               STL with `wingcad check` on every file (one job, about 3 min)
+#   step-smoke  PRs that change the geometry, the STEP backend, the checks or the pinned versions, and every
+#               push to main: ci/step_test.yaml (two short pieces with everything the STEP backend builds) to
+#               STL and STEP (the aileron part too), a layer check of the STEP, and the STEP compared with the STL
+#               section by section (finds a cut that went wrong); a build that left slits out fails too.
+#               On PRs both checks run on a fine mesh of the STEP (`--fast`, seconds), after proving on a STEP
+#               with a slit left out (ci/missing_slit.py) that the fast check fails it; pushes to main run them
+#               on the exact surfaces (about 20 min)
+#   slow        nightly when main changed: the fuzz sweep (random wings to STL, layer-checked) on 4 runners;
+#               Sundays also step-full: every MK3 piece to STEP on its own runner, checked on every layer
+# Any tier can be run by hand on any branch: Actions > CI > Run workflow.
+# pip installs the versions pinned in ci/constraints.txt (PIP_CONSTRAINT), so a new OpenCascade release
+# can't change the results between two runs.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "30 2 * * 1-6"  # fuzz
+    - cron: "30 2 * * 0"    # fuzz + step-full
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: "What to run"
+        type: choice
+        options: [step-smoke, step-full, fuzz, all-slow]
+        default: step-smoke
+      pieces:
+        description: "step-full: MK3 pieces, comma separated"
+        type: string
+        default: "1,2,3"
+      fuzz_count:
+        description: "fuzz: wings per runner (4 runners)"
+        type: number
+        default: 30
+
+permissions:
+  contents: read  # CI only reads the code; uploading failure artifacts needs no write access
+
+concurrency:
+  group: ci-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PYTHON_VERSION: "3.12"
+  MPLBACKEND: Agg
+  PIP_CONSTRAINT: ci/constraints.txt
+
+jobs:
+  # ---- fast ------------------------------------------------------------------------------------
+  tests:
+    # 3.12 is what the installers ship (its job keeps the plain name "tests"); 3.13 is the newest pyproject allows
+    name: tests${{ matrix.python != '3.12' && format(' (Python {0})', matrix.python) || '' }}
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml ci/constraints.txt
+      - run: pip install -e ".[gui,dev]"
+      - run: pytest -rs
+
+  examples:
+    name: build and check the MK3 examples
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: pyproject.toml ci/constraints.txt
+      - run: pip install -e .
+      - name: Build each to STL (with the in-build layer check), then wingcad check every file
+        run: |
+          wings="mk3_right mk3_right_aileron mk3_right_servo mk3_right_freehand mk3_right_honeycomb tailplane fin"
+          python ci/variants.py $wings
+          failed=""
+          for w in $wings; do
+            echo "::group::$w"
+            wingcad build examples/$w.yaml --out out/$w || failed="$failed $w(build)"
+            wingcad check out/$w/*.stl || failed="$failed $w(check)"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then echo "::error::failed:$failed"; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: failure()  # artifact storage is limited: keep files only to look into a failure
+        with:
+          name: mk3-examples-stl
+          path: out/*/*.stl
+          retention-days: 3
+
+  # ---- step-smoke ------------------------------------------------------------------------------
+  step-smoke:
+    if: >-
+      github.event_name == 'pull_request' || github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && inputs.tier == 'step-smoke')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Does this PR touch what STEP depends on?
+        id: changes
+        run: |
+          if [ "${{ github.event_name }}" != pull_request ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          files=$(git diff --name-only ${{ github.event.pull_request.base.sha }} HEAD)
+          echo "$files"
+          if echo "$files" | grep -qE '^(wingcad/(backends/(step|occ|sections)|recipe|geometry|csg|check|spec|airfoil|planform|caps|room)|wingcad/airfoils/|ci/|pyproject.toml|\.github/workflows/ci.yml)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "nothing STEP depends on changed: skipping"; echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-python@v5
+        if: steps.changes.outputs.run == 'true'
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: pyproject.toml ci/constraints.txt
+      - if: steps.changes.outputs.run == 'true'
+        run: pip install -e ".[step]"
+      - name: Build STL and STEP
+        if: steps.changes.outputs.run == 'true'
+        run: |
+          wingcad build ci/step_test.yaml --step -v --out out/step_test 2>&1 | tee build.log
+          # the batch fallback can leave single slit bits out, which neither check below can see
+          if grep -q "could not cut" build.log; then echo "::error::slits missing from the STEP"; exit 1; fi
+      - name: The fast check fails a STEP with a slit left out (so its PASS below means something)
+        if: steps.changes.outputs.run == 'true' && github.event_name == 'pull_request'
+        run: |
+          python ci/missing_slit.py out/broken
+          if wingcad check --fast out/broken/missing_slit.step; then echo "::error::the fast check passed a STEP with a slit missing"; exit 1; fi
+      - name: Layer check of the STEP (PRs on a fine mesh; main exactly, every 2nd layer)
+        if: steps.changes.outputs.run == 'true'
+        run: wingcad check out/step_test/step_test_*.step ${{ github.event_name == 'pull_request' && '--fast' || '--every 2' }}
+      - name: STEP against STL, section by section (both wing halves)
+        if: steps.changes.outputs.run == 'true'
+        run: |
+          for f in out/step_test/step_test_*.step; do
+            wingcad compare "$f" "${f%.step}.stl" ${{ github.event_name == 'pull_request' && '--fast' || '' }} || failed=1
+          done
+          exit ${failed:-0}
+      - uses: actions/upload-artifact@v4
+        if: failure() && steps.changes.outputs.run == 'true'
+        with:
+          name: step-smoke
+          path: out/step_test/*
+          retention-days: 3
+
+  # ---- slow ------------------------------------------------------------------------------------
+  # nightly runs only when main has a commit from the last day (the Sunday STEP run: the last week)
+  gate:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    outputs:
+      fuzz: ${{ steps.g.outputs.fuzz }}
+      step: ${{ steps.g.outputs.step }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 50
+      - id: g
+        run: |
+          if [ "${{ github.event_name }}" = workflow_dispatch ]; then
+            tier="${{ inputs.tier }}"
+            echo "fuzz=$([ $tier = fuzz -o $tier = all-slow ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+            echo "step=$([ $tier = step-full -o $tier = all-slow ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          age=$(( $(date +%s) - $(git log -1 --format=%ct) ))
+          echo "last commit on main $((age / 3600)) h ago"
+          echo "fuzz=$([ $age -lt 90000 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          weekly=$([ "${{ github.event.schedule }}" = "30 2 * * 0" ] && [ $age -lt 612000 ] && echo true || echo false)
+          echo "step=$weekly" >> "$GITHUB_OUTPUT"
+
+  fuzz:
+    needs: gate
+    if: needs.gate.outputs.fuzz == 'true'
+    name: fuzz ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: pyproject.toml ci/constraints.txt
+      - run: pip install -e .
+      - name: Random wings to STL, layer-checked (seed = run number and shard, so a failure can be rerun)
+        run: python tools/fuzz.py --count ${{ inputs.fuzz_count || 30 }} --seed $(( ${{ github.run_number }} * 10 + ${{ matrix.shard }} )) --out out/fuzz
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-failures-${{ matrix.shard }}
+          path: |
+            out/fuzz/*.yaml
+            out/fuzz/*.log
+          retention-days: 3
+
+  step-full:
+    needs: gate
+    if: needs.gate.outputs.step == 'true'
+    name: step-full MK3 piece ${{ matrix.piece }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        piece: ${{ fromJSON(format('[{0}]', inputs.pieces || '1,2,3')) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: pyproject.toml ci/constraints.txt
+      - run: pip install -e ".[step]"
+      - name: Build STL and STEP
+        run: |
+          wingcad build examples/mk3_right.yaml --piece ${{ matrix.piece }} --step -v --out out/mk3_right 2>&1 | tee build.log
+          if grep -q "could not cut" build.log; then echo "::error::slits missing from the STEP"; exit 1; fi
+      - name: Exact layer check of the STEP, every layer
+        run: wingcad check out/mk3_right/mk3_right_piece${{ matrix.piece }}.step
+      - name: STEP against STL, section by section
+        run: wingcad compare out/mk3_right/mk3_right_piece${{ matrix.piece }}.step out/mk3_right/mk3_right_piece${{ matrix.piece }}.stl
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: mk3_right-piece${{ matrix.piece }}-step
+          path: out/mk3_right/*.step
+          retention-days: 3

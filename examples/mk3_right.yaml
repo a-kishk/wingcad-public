@@ -1,0 +1,25 @@
+# MK3 right wing, rebuilt from the MK3 STLs.
+# Base part (MK3-P-04-00-01): airfoil, root chord, incidence, spar and rear spar.
+# Middle and end parts (MK3-P-04-00-02, -03): the cuts, span and tip chord. All three parts taper
+# 0.185 mm per mm of span, so the wing is one straight taper: middle part 300-640 mm, end part
+# 640-980 mm (each STL also carries its 20 mm plug).
+# wingcad's tip section matches the STL: LE and TE to 0.1 mm, the 3 mm wall above the spar to 0.2 mm.
+name: mk3_right
+airfoil: airfoils/mk3.dat
+span: 980
+root_chord: 362.75
+tip_chord: 181.3
+incidence_root: 8.6
+dihedral: 0.0             # MK3 has none: its tip leaves room for at most about 0.14 deg (see the GUI's Spar tab)
+scale_center: [9.0, 7.6]  # MK3 sections taper about a point 9 mm aft and 7.6 mm above the spar centre
+
+spar:
+  chord_fraction: 0.2933
+  height_fraction: 0.0758
+  rod: 16.45              # + print_thickness 1.0 = the 17.45 mm hole measured on MK3 (guide: 17.0-17.15)
+  rear:
+    offset: 80.0
+    depth: 50.0
+
+pieces:
+  cuts: [300, 640]        # MK3: base part 300 mm + 20 mm sleeve, middle part 340 mm, end part 340 mm

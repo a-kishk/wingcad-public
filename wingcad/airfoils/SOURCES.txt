@@ -1,0 +1,14 @@
+Where the library airfoils come from
+
+ag35, clarky, e205, e214, e387, fx63137, mh32, mh45, rg15, s1223, s3021, sd7037, sd7062
+    Coordinates from the UIUC Airfoil Coordinates Database, UIUC Applied Aerodynamics Group,
+    https://m-selig.ae.illinois.edu/ads/coord_database.html (designers: Ashok Gopalarathnam (AG),
+    Eppler (E), Wortmann (FX), Martin Hepperle (MH), Rolf Girsberger (RG), Selig and Selig/Donovan
+    (S, SD), Clark (Clark Y)).
+
+mk3
+    The DroneTeam MK3 wing airfoil, measured from the MK3 wing's base part. Published with the
+    DroneTeam's permission.
+
+The NACA 4- and 5-digit sections (naca2412, naca23012, ...) are computed from the NACA equations,
+not read from a file.

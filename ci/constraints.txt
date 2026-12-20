@@ -1,0 +1,23 @@
+# The versions CI and both installers build with (pip reads this through PIP_CONSTRAINT / -c).
+# OpenCascade changes how booleans behave between releases (8.0 broke the old one-boolean STEP cut),
+# so upgrade these in a PR of their own: the STEP smoke test runs on it, then run the full STEP tier
+# (Actions > CI > Run workflow > step-full) before merging.
+cadquery-ocp-novtk==8.0.1.1.0
+cadquery-ocp-proxy==8.0.1.1.0
+manifold3d==3.5.4
+shapely==2.2.0
+trimesh==5.1.1
+numpy==2.5.4
+pywin32==311
+# the window's (matplotlib and what it brings), so two installer builds of one commit come out the same
+contourpy==1.4.0
+cycler==0.12.1
+fonttools==4.68.0
+kiwisolver==1.5.1
+matplotlib==3.11.2
+packaging==26.3
+pillow==13.0.0
+pyparsing==3.3.3
+python-dateutil==3.0.0
+PyYAML==6.0.3
+six==1.17.0

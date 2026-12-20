@@ -1,0 +1,214 @@
+# Builds the two Windows installers (installer/build.ps1) on Windows runners: wingcad-setup (STL
+# only, the default) and wingcad-setup-full (with STEP export: OpenCascade). Each is
+# installed the way a user would, builds and checks the MK3 wing with the installed copy, opens the
+# window, then uninstalls. The job summary has each one's size breakdown. On main and v* tags each
+# installer that passed goes into a draft release of its own (installer-<run>-<attempt>-<variant>), and the
+# publish job moves both into the real release and deletes the drafts. No run artifacts: they count against
+# the account's artifact storage, release files don't. PR runs only test the installers.
+# Two channels, both with fixed file names (wingcad-setup.exe, wingcad-setup-full.exe):
+#   releases   pushing a tag v<version> (it must match pyproject.toml) publishes a numbered release and makes it
+#              GitHub's "Latest": releases/latest/download/wingcad-setup.exe is always the newest release
+#   dev        every merge to main that changes what goes into the installer replaces the "dev" pre-release
+#              (version <pyproject version>.<run number>): releases/download/dev/wingcad-setup.exe
+# Windows minutes count double, so pushes to main skip changes that don't reach the installer
+# (docs, tests, tools, CI); PRs run it only when the installer or the dependencies change.
+name: Windows installer
+
+on:
+  pull_request:
+    paths: [installer/**, .github/workflows/installer.yml, pyproject.toml, ci/constraints.txt, wingcad/desktop.py]
+  push:
+    branches: [main]
+    paths: [wingcad/**, examples/**, installer/**, pyproject.toml, ci/constraints.txt, .github/workflows/installer.yml]
+    tags: ["v*"]
+  workflow_dispatch:
+
+# PR runs give way to a newer push; main runs queue instead, so a publish is never cut off halfway
+# and the last merge always ends up as the release
+concurrency:
+  group: installer-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: write  # the releases
+
+jobs:
+  installer:
+    strategy:
+      matrix:
+        variant: [stl, full]
+    name: installer (${{ matrix.variant }})
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the installer
+        run: |
+          $version = ''  # a v* tag's build is the pyproject version, every other one gets .<run number>
+          if (-not '${{ github.ref }}'.StartsWith('refs/tags/')) {
+            $version = "$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])").${{ github.run_number }}"
+          }
+          $env:WINGCAD_VARIANT = '${{ matrix.variant }}'  # names the size table in the job summary
+          installer\build.ps1 -Python (Get-Command python).Source -Work "$env:RUNNER_TEMP\wingcad-installer" -Version $version -Full:$('${{ matrix.variant }}' -eq 'full')
+      - name: Install it (silent, for this user)
+        run: |
+          $setup = (Get-ChildItem "$env:RUNNER_TEMP\wingcad-installer\dist\*.exe").FullName
+          $p = Start-Process -Wait -PassThru $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS="desktopicon,addtopath"', "/LOG=$env:RUNNER_TEMP\install.log"
+          Get-Content "$env:RUNNER_TEMP\install.log" -Tail 15
+          if ($p.ExitCode) { throw "setup exit code $($p.ExitCode)" }
+      - name: Check what it installed
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\wingcad"
+          $docs = [Environment]::GetFolderPath('MyDocuments')
+          foreach ($f in "$app\python\pythonw.exe", "$app\wingcad.cmd", "$app\LICENSE.txt", "$app\THIRD-PARTY-NOTICES.txt", "$docs\wingcad\examples\mk3_right.yaml",
+                         "$([Environment]::GetFolderPath('Programs'))\wingcad.lnk", "$([Environment]::GetFolderPath('Desktop'))\wingcad.lnk") {
+            if (-not (Test-Path $f)) { throw "missing $f" }
+            Write-Output "ok $f"
+          }
+          $notices = Get-Content -Raw "$app\THIRD-PARTY-NOTICES.txt"
+          foreach ($needed in @('LICENSE_GEOS', 'Lesser General Public License') + $(if ('${{ matrix.variant }}' -eq 'full') { @('Open CASCADE exception') } else { @() })) {
+            if (-not $notices.Contains($needed)) { throw "THIRD-PARTY-NOTICES.txt has no $needed" }
+          }
+          $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut("$([Environment]::GetFolderPath('Programs'))\wingcad.lnk")
+          Write-Output "Start menu shortcut: $($lnk.TargetPath) $($lnk.Arguments) in $($lnk.WorkingDirectory)"
+          $path = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if (-not ($path -split ';' -contains $app)) { throw "$app not on the user PATH: $path" }
+      - name: Build and check MK3 with the installed copy (runner's Python off the PATH)
+        run: |
+          $env:Path = "$env:LOCALAPPDATA\Programs\wingcad;$env:SystemRoot\system32;$env:SystemRoot"
+          $docs = [Environment]::GetFolderPath('MyDocuments')
+          cd "$docs\wingcad"
+          wingcad.cmd --version
+          wingcad.cmd build examples\mk3_right.yaml --out out\mk3_right
+          if ($LASTEXITCODE) { throw "build failed" }
+          if (-not (Select-String -Quiet -Path out\mk3_right\build.log -Pattern '\(installer, ')) { throw "build.log doesn't name the installer build" }
+          wingcad.cmd check (Get-ChildItem out\mk3_right\*.stl).FullName
+          if ($LASTEXITCODE) { throw "check failed" }
+      - name: STL only refuses STEP up front
+        if: matrix.variant == 'stl'
+        run: |
+          $env:Path = "$env:LOCALAPPDATA\Programs\wingcad;$env:SystemRoot\system32;$env:SystemRoot"
+          cd "$([Environment]::GetFolderPath('MyDocuments'))\wingcad"
+          wingcad.cmd build examples\mk3_right.yaml --piece 1 --step --out out\step_test
+          if ($LASTEXITCODE -ne 2) { throw "expected exit code 2, got $LASTEXITCODE" }
+          $global:LASTEXITCODE = 0
+      - name: Full builds STEP (both quick_test pieces at once) and checks it
+        if: matrix.variant == 'full'
+        run: |
+          $env:Path = "$env:LOCALAPPDATA\Programs\wingcad;$env:SystemRoot\system32;$env:SystemRoot"
+          cd "$([Environment]::GetFolderPath('MyDocuments'))\wingcad"
+          wingcad.cmd build examples\quick_test.yaml --step --jobs 2 --out out\quick_test
+          if ($LASTEXITCODE) { throw "STEP build failed" }
+          wingcad.cmd check --fast (Get-ChildItem out\quick_test\*.step).FullName
+          if ($LASTEXITCODE) { throw "STEP check failed" }
+      - name: Open the window (and the STEP backend in full) with the installed copy
+        run: |
+          $env:Path = "$env:SystemRoot\system32;$env:SystemRoot"
+          $docs = [Environment]::GetFolderPath('MyDocuments')
+          cd "$docs\wingcad"
+          & "$env:LOCALAPPDATA\Programs\wingcad\python\python.exe" -c @"
+          import os, sys, tkinter as tk
+          from wingcad import gui, step_available
+          assert step_available() == ('${{ matrix.variant }}' == 'full')
+          if step_available():
+              import wingcad.backends.step
+          root = tk.Tk()
+          app = gui.App(root, r'examples\mk3_right.yaml')
+          for _ in range(50):
+              root.update()
+          assert app.has_step == step_available()
+          print('window opened with', app.path, 'STEP', app.has_step)
+          sys.stdout.flush()
+          os._exit(0)
+          "@
+          if ($LASTEXITCODE) { throw "window failed" }
+      - name: Uninstall
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\wingcad"
+          $p = Start-Process -Wait -PassThru "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          if ($p.ExitCode) { throw "uninstall exit code $($p.ExitCode)" }
+          Start-Sleep 5  # the uninstaller finishes removing its own folder after it exits
+          if (Test-Path "$app\python") { throw "$app\python still there" }
+          if (Test-Path "$([Environment]::GetFolderPath('Programs'))\wingcad.lnk") { throw "Start menu shortcut still there" }
+          $path = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if ($path -split ';' -contains $app) { throw "$app still on the user PATH" }
+          if (-not (Test-Path "$([Environment]::GetFolderPath('MyDocuments'))\wingcad\examples\mk3_right.yaml")) { throw "uninstall removed the user's examples" }
+          Write-Output "uninstalled cleanly, Documents\wingcad kept"
+      - name: Stage it in a draft release for the publish job (main and v* tags)
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $tag = 'installer-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.variant }}'
+          $setup = (Get-ChildItem "$env:RUNNER_TEMP\wingcad-installer\dist\*.exe").FullName
+          gh release create $tag $setup --draft --target $env:GITHUB_SHA --title "$tag (staging)" `
+            --notes "Staging for installer run ${{ github.run_id }}: the publish job moves it into the release and deletes this draft."
+          if ($LASTEXITCODE) { throw "staging the installer failed" }
+
+  # after both installers passed: the numbered release on a v* tag, the rolling "latest" one on main
+  # (always: the staging drafts are deleted even when one installer failed)
+  publish:
+    needs: installer
+    if: always() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      STAGING: installer-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        if: needs.installer.result == 'success'
+      - name: Take both installers from the staging drafts
+        if: needs.installer.result == 'success'
+        run: |
+          for v in stl full; do gh release download "$STAGING-$v" --dir dist; done
+          ls -l dist
+      - name: Fixed file names (the download links never change)
+        if: needs.installer.result == 'success'
+        run: |
+          cp dist/wingcad-setup-[0-9]*.exe wingcad-setup.exe
+          cp dist/wingcad-setup-full-*.exe wingcad-setup-full.exe
+      - name: Publish the numbered release (v* tag)
+        if: needs.installer.result == 'success' && startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME doesn't match pyproject.toml's version $version"; exit 1
+          fi
+          size() { echo "$(( $(stat -c %s "$1") / 1048576 )) MB"; }
+          notes="Windows installers for wingcad $version. No admin rights or Python needed; either installs over an older version, or over the other one.
+
+          * **wingcad-setup.exe** ($(size wingcad-setup.exe)): the window and STL export. Pick this one unless you need STEP.
+          * **wingcad-setup-full.exe** ($(size wingcad-setup-full.exe)): the same plus STEP export (OpenCascade).
+
+          Windows may warn that the installer is from an unknown publisher (it isn't code-signed yet): More info > Run anyway."
+          gh release create "$GITHUB_REF_NAME" wingcad-setup.exe wingcad-setup-full.exe --latest --title "wingcad $version" \
+            --notes "$notes" --generate-notes
+      - name: Replace the development build (merges to main)
+        if: needs.installer.result == 'success' && github.ref == 'refs/heads/main'
+        run: |
+          version=$(basename dist/wingcad-setup-[0-9]*.exe .exe); version=${version#wingcad-setup-}
+          size() { echo "$(( $(stat -c %s "$1") / 1048576 )) MB"; }
+          title=$(git log -1 --format=%b | head -n 1)
+          notes="Development build, made automatically from main after: $(git log -1 --format=%s)${title:+ ($title)}. For the tested release, see the newest numbered release instead.
+
+          * **wingcad-setup.exe** ($(size wingcad-setup.exe)): the window and STL export. Pick this one unless you need STEP.
+          * **wingcad-setup-full.exe** ($(size wingcad-setup-full.exe)): the same plus STEP export (OpenCascade).
+
+          No admin rights or Python needed. Either installs over an older version, or over the other one.
+
+          wingcad $version, commit $GITHUB_SHA."
+          gh release delete latest --cleanup-tag --yes || true  # the old rolling release's name, before "dev"
+          gh release delete dev --cleanup-tag --yes || true     # not there the first time
+          gh release create dev wingcad-setup.exe wingcad-setup-full.exe --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "wingcad $version (development build)" --notes "$notes"
+      - name: Delete the staging drafts
+        if: always()
+        run: for v in stl full; do gh release delete "$STAGING-$v" --yes || true; done

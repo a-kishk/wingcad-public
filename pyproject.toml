@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=77"]  # 77: the SPDX license field
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wingcad"
+version = "0.3.0"
+description = "Turns a wing spec into print-ready vase-mode wing pieces (LW-PLA), following Ali Kishk's wing design method"
+authors = [{ name = "Ali Kishk" }]
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["3d-printing", "cad", "uav", "wing", "vase-mode", "lw-pla", "stl", "step"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: OS Independent",
+    "Intended Audience :: Manufacturing",
+    "Topic :: Multimedia :: Graphics :: 3D Modeling",
+    "Topic :: Scientific/Engineering",
+]
+requires-python = ">=3.12"  # numpy 2.5 needs it; CI tests 3.12 and 3.13
+# Ranges known to work: ci/constraints.txt holds the exact versions CI and the installers use. The STEP extra
+# is OpenCascade alone (wingcad calls it directly, wingcad/backends/occ.py), held to the release it was tested
+# with: OpenCascade releases have changed how the STEP booleans come out before.
+dependencies = ["numpy>=2,<3", "shapely>=2.1,<3", "manifold3d>=3.5,<4", "trimesh>=5,<6", "pyyaml>=6,<7"]
+
+[project.urls]
+Homepage = "https://github.com/a-kishk/wingcad"
+Issues = "https://github.com/a-kishk/wingcad/issues"
+Releases = "https://github.com/a-kishk/wingcad/releases"
+
+[project.optional-dependencies]
+step = ["cadquery-ocp-novtk>=8.0.1.1,<8.0.2"]
+solidworks = ["pywin32; sys_platform == 'win32'"]
+gui = ["matplotlib>=3.8,<4"]
+dev = ["pytest"]
+
+[project.scripts]
+wingcad = "wingcad.cli:main"
+
+[project.gui-scripts]
+wingcad-gui = "wingcad.cli:gui_main"  # says what is missing when tkinter or matplotlib is
+
+[tool.setuptools.packages.find]
+include = ["wingcad*"]
+
+[tool.setuptools.package-data]
+wingcad = ["airfoils/*.dat", "airfoils/SOURCES.txt", "build_info.json"]  # build_info.json: written by the installer build only
+
+[tool.pytest.ini_options]
+addopts = "-p no:cacheprovider"   # keep .pytest_cache out of the project folder

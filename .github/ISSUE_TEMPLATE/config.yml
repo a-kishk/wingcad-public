@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Download the installer
+    url: https://github.com/a-kishk/wingcad/releases/latest
+    about: The newest Windows installers (wingcad-setup.exe, and wingcad-setup-full.exe with STEP)
