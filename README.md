@@ -1,277 +1,159 @@
 # wingcad
 
-Turns a wing spec (airfoil, span, taper, spars) into print-ready wing pieces for vase-mode
-("spiralized outer contours") printing in LW-PLA. It follows Ali Kishk's SolidWorks
-method, the Wing Design Guide (*Designing a New Internal Rib Structure For Lightweight UAV
-Fixed-Wings – An Instructional Manual*, [docs/wing-design-guide.pdf](docs/wing-design-guide.pdf)),
-but builds the geometry directly in code. Section numbers referenced below are the guide's.
+wingcad turns a wing spec (airfoil, span, taper, spars, ribs) into print-ready wing pieces for vase-mode
+("spiralized outer contours") printing in LW-PLA. It follows Ali Kishk's SolidWorks method, described in the
+Wing Design Guide (*Designing a New Internal Rib Structure For Lightweight UAV Fixed-Wings – An Instructional
+Manual*, [docs/wing-design-guide.pdf](docs/wing-design-guide.pdf)), but builds the geometry directly in code.
+Section numbers in this README refer to that guide.
 
-Ailerons (guide 1.6), the servo pocket (1.7) and the end caps are optional; aileron parts come out as STL
-only for now.
+Every step of the method serves one rule: **each print layer must be a single closed outline with no holes**,
+so that the slicer can print it as one continuous extrusion. wingcad builds each piece as a solid body with
+thin slits cut in from the skin, and the slicer prints every slit as a double-walled rib. The guide explains
+the reasoning behind each design choice and shows how to build the same parts by hand in SolidWorks.
 
-## General principle
+Ailerons (guide 1.6), a servo pocket (1.7) and end caps are optional extras.
 
-Every step in the design guide serves one rule: **each print layer must be a single closed
-outline with no holes**, so the slicer can print it as one continuous extrusion. wingcad builds
-each piece as a solid body with thin slits cut in from the skin; the slicer prints every slit as
-a double-walled rib. The instructional manual details these design choices, and show you how to do this by hand in solidworks. 
+## Commands
 
+```
+wingcad-gui [spec.yaml]                  open the editor window (same as: wingcad gui [spec.yaml])
+wingcad build spec.yaml                  build every piece to STL and layer-check it
+    --step                               also write STEP files (needs OpenCascade; 2-3 min per piece)
+    --step-only                          STEP files only (same as --step --no-stl)
+    --sldprt                             also build each wing piece as a SolidWorks part (Windows with SolidWorks)
+    --no-stl                             skip the STL files and their check (use with --step or --sldprt)
+    --piece N                            build only this piece: 1, 2..., A1, A2... (aileron parts),
+                                         WC or AC (wing or aileron end cap); repeat for several
+    --out DIR                            output folder (default out/<name>)
+    --rebuild                            build every part again, including unchanged ones
+    --jobs N                             parts built at once (1 builds them one after another)
+    --no-check                           skip the layer check
+    --layer-height MM                    layer height for the check (default 0.2)
+    -v, --verbose                        more detail in the log
+wingcad check FILE...                    layer-check STL or STEP files
+    --axis x|y|z                         print direction of the file (default z)
+    --fast                               STEP: check a fine mesh instead of the exact surfaces (seconds, not minutes)
+    --every N                            STEP: check only every Nth layer
+    --jobs N                             STEP: worker processes (default one per core, at most 8)
+    --layer-height MM                    default 0.2
+wingcad compare PIECE.step PIECE.stl     compare a STEP piece with its STL, section by section
+    --stations N                         sections along the span (default 60)
+    --fast                               slice a fine mesh of the STEP instead of its exact surfaces
+wingcad import-xflr5 WING.xml            make a spec from an XFLR5 wing or plane XML export
+    --foil FILE.dat                      an airfoil the wing uses, if it isn't next to the XML (repeatable)
+    --wing NAME                          which wing of a plane export (default: the main wing)
+    --out FILE.yaml                      spec file to write (default <name>.yaml next to the XML)
+    --force                              overwrite an existing spec file
+wingcad shortcut                         add Start menu and desktop shortcuts (Linux: app menu)
+wingcad --version
+```
 
-## Install on Windows (installer)
+For example, `wingcad build examples/mk3_right.yaml --step` builds the MK3 example wing to STL and STEP.
 
-Download the installer from the newest release on the repo's Releases page and run it.
-No admin rights and no Python needed: it brings its own Python 3.12 and the window.
+## Install
 
-* [wingcad-setup.exe](https://github.com/a-kishk/wingcad/releases/latest/download/wingcad-setup.exe):
-  STL export, the usual pick.
-* [wingcad-setup-full.exe](https://github.com/a-kishk/wingcad/releases/latest/download/wingcad-setup-full.exe):
-  the same plus STEP export (OpenCascade), a bigger download. Without it the
-  window greys out the STEP tick box.
+### Windows
 
-Both include pywin32, so on a PC with SolidWorks installed the window also offers an SLDPRT tick box.
+Download an installer from the [latest release](https://github.com/a-kishk/wingcad-public/releases/latest)
+and run it. It needs no admin rights and no Python, since it brings its own Python 3.12.
 
-The newest build of main, made after every merge and not yet released, is the "dev" pre-release:
-[wingcad-setup.exe](https://github.com/a-kishk/wingcad/releases/download/dev/wingcad-setup.exe),
-[wingcad-setup-full.exe](https://github.com/a-kishk/wingcad/releases/download/dev/wingcad-setup-full.exe).
+* [wingcad-setup.exe](https://github.com/a-kishk/wingcad-public/releases/latest/download/wingcad-setup.exe)
+  exports STL and is the one most people want.
+* [wingcad-setup-full.exe](https://github.com/a-kishk/wingcad-public/releases/latest/download/wingcad-setup-full.exe)
+  adds STEP export (OpenCascade) and is a bigger download.
 
-To update, or to switch between the two, download one again and run it over the old install.
+Both can build SolidWorks parts on a PC that has SolidWorks installed. The newest build of main, made after
+every merge but not yet released, is in the [dev pre-release](https://github.com/a-kishk/wingcad-public/releases/tag/dev).
+To update, or to switch between the two installers, run the new one over the old install.
 
-* It installs for your user only into `%LOCALAPPDATA%\Programs\wingcad`, and adds a "wingcad"
-  Start menu shortcut (desktop shortcut and the `wingcad` command on PATH are tick boxes).
-* The window starts in `Documents\wingcad`, which gets a copy of the examples; specs and `out\`
-  builds go there. An update never overwrites those examples, an uninstall (Settings > Apps) leaves
-  the folder alone. Window settings and imported airfoils stay in `%APPDATA%\wingcad` as before.
-* It never touches a git clone. The Start menu shortcut has the same name as the one
-  `wingcad shortcut` makes, so it replaces the development shortcut; run `wingcad shortcut` from the
-  venv to point it back at the clone.
-* Windows SmartScreen may warn that the publisher is unknown (the installer isn't code-signed):
-  "More info" > "Run anyway".
+wingcad installs for your user only, into `%LOCALAPPDATA%\Programs\wingcad`, with a Start menu shortcut
+(a desktop shortcut and the `wingcad` command on PATH are optional). It works in `Documents\wingcad`, which
+gets a copy of the examples and holds your specs and builds; updates and uninstalling leave that folder
+alone. Window settings and imported airfoils are kept in `%APPDATA%\wingcad`. Because the installer isn't
+code-signed, SmartScreen may warn about an unknown publisher: choose "More info", then "Run anyway".
 
-The installer is built by `installer/build.ps1` (a copy of Python with wingcad installed into it,
-packed by Inno Setup; `-Full` adds STEP) on GitHub Actions, which lists each part's size in the
-run's summary. Every merge to main that changes the code, the examples
-or the installer rebuilds it, tests it and replaces the "dev" pre-release (version
-`<pyproject version>.<run number>`, shown in Settings > Apps). To release: raise the version in
-`pyproject.toml` and `wingcad/__init__.py` and add a section to `CHANGELOG.md` in a PR, merge it, then tag that commit `v<version>` and push the
-tag; that publishes the numbered release the links above point to.
+### Linux and macOS
 
-## Install on Linux or macOS
-
-There's no installer; pip installs wingcad into a Python 3.12 or 3.13 environment:
+There is no installer, so install wingcad with pip into a Python 3.12 or 3.13 environment:
 
 ```
 python3 -m venv ~/.venvs/wingcad && . ~/.venvs/wingcad/bin/activate
-pip install "wingcad[gui] @ git+https://github.com/a-kishk/wingcad"           # add ",step" inside the brackets for STEP
-wingcad-gui                                                                     # or: wingcad build spec.yaml
+pip install "wingcad[gui] @ git+https://github.com/a-kishk/wingcad-public"    # "wingcad[gui,step]" for STEP
+wingcad-gui
 ```
 
-The window needs tkinter: it comes with the python.org installers; on Debian/Ubuntu install `python3-tk`,
-on Fedora `python3-tkinter`. The examples are in the repo's `examples` folder.
+The window needs tkinter, which comes with the python.org installers; on Debian or Ubuntu install
+`python3-tk`, on Fedora `python3-tkinter`. The examples are in the repo's [examples](examples) folder.
 
-## Install for development
+### For development
 
-Needs Python 3.12 or 3.13 (numpy 2.5 needs 3.12+; CI tests both).
-An older system Python such as 3.9 will not work. The Python environment lives outside this
-folder (in `%USERPROFILE%\.venvs\wingcad`), so the folder only ever holds the code and `out\`.
-
-In PowerShell:
+This needs Python 3.12 or 3.13; older versions such as 3.9 won't work. The environment lives outside the
+code folder (in `%USERPROFILE%\.venvs\wingcad`), so the folder only ever holds the code and `out\`. In
+PowerShell:
 
 ```
 winget install -e --id Python.Python.3.12 --scope user   # or the python.org installer
 py -3.12 -m venv "$env:USERPROFILE\.venvs\wingcad"
 & "$env:USERPROFILE\.venvs\wingcad\Scripts\Activate.ps1"
 python -m pip install --upgrade pip
-git clone https://github.com/a-kishk/wingcad.git      # or download the code as a zip from the repo page
+git clone https://github.com/a-kishk/wingcad-public.git wingcad
 cd wingcad
-pip install -e ".[step,gui,dev]"      # drop "step" if you only need STL, "gui" if you don't want the window
-pip install -e ".[solidworks]"        # optional, with SolidWorks installed: pywin32 for SolidWorks parts
-Remove-Item -Recurse -Force wingcad.egg-info                  # install leftover, not needed
+pip install -e ".[step,gui,dev]"      # drop "step" for STL only, "gui" for no window
+pip install -e ".[solidworks]"        # optional, with SolidWorks installed
+Remove-Item -Recurse -Force wingcad.egg-info
 Set-Content "$env:USERPROFILE\.venvs\wingcad\Lib\site-packages\no_pycache.pth" "import sys; sys.dont_write_bytecode = True"
 pytest                                # about 20 s
-wingcad shortcut                      # adds wingcad to the Start menu and the desktop
+wingcad shortcut                      # Start menu and desktop shortcuts
 ```
 
-From then on, start the window from the Start menu or the desktop icon: no terminal, no
-activating. It opens the spec you had open last. The shortcut runs
-`%USERPROFILE%\.venvs\wingcad\Scripts\wingcad-gui.exe` in this folder; the window's
-Help > "Add Start menu and desktop shortcuts" does the same as `wingcad shortcut`. Dropping a
-`.yaml` file on the desktop icon opens that spec.
+After this, the shortcut opens the window straight from the clone, and since the install is editable a
+`git pull` takes effect immediately. If you move or rename the folder, run the `pip install -e` line again
+from its new place, followed by `wingcad shortcut`. The `no_pycache.pth` line keeps `__pycache__` folders
+out of the code. Keep the quotes around `".[step,gui,dev]"`, because PowerShell splits the unquoted form at
+the commas. If PowerShell refuses to run `Activate.ps1`, allow local scripts once with
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
-* The install is editable: after a `git pull` the new code is used straight away. It points at
-  this folder by its path, so if the folder is moved or renamed, run the `pip install -e` line
-  again from the new place (with the venv activated), then `wingcad shortcut` again.
-* The `no_pycache.pth` line stops Python writing `__pycache__` folders into the code.
-* Keep the quotes around `".[step,gui,dev]"`: PowerShell splits the unquoted form at the commas.
-* For the command line, in a new terminal run the `Activate.ps1` line again before `wingcad`. If
-  PowerShell refuses to run it, allow local scripts once with
-  `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
-* If pip says `File "setup.py" or "setup.cfg" not found ... editable mode currently requires a
-  setuptools-based build`, it is the old pip of the system Python: activate the venv first.
+## Using wingcad
 
-## Use
+Most people will work in the window: edit the spec on its tabs (hover over any field for what it does),
+watch the planform and section previews update, then press "Save and build" (F5). Specs are plain YAML, so
+they can also be written by hand and built with `wingcad build`; [examples/mk3_right.yaml](examples/mk3_right.yaml)
+is a complete wing measured from the MK3, and [wingcad/spec.py](wingcad/spec.py) lists every field with its
+default.
 
-```
-wingcad build examples/mk3_right.yaml                # STL per piece + layer check, seconds
-wingcad build examples/mk3_right.yaml --step         # also STEP per piece, about 2-3 min per piece
-wingcad build examples/mk3_right.yaml --sldprt       # also a native SolidWorks part per wing piece (Windows, SolidWorks)
-wingcad build examples/mk3_right.yaml --sldprt --no-stl   # SolidWorks parts only (--no-stl works with --step too)
-wingcad build examples/mk3_right.yaml --piece 1      # one piece only (A1, A2... aileron parts, WC/AC end caps)
-wingcad check some_part.stl --axis z                 # layer-check any STL (axis = print direction)
-wingcad check out/mk3_right/mk3_right_piece1.step    # layer-check a STEP file's exact geometry (minutes)
-wingcad compare part.step part.stl                   # a STEP piece against its STL, section by section
-wingcad import-xflr5 examples/xflr5/glider.xml      # new spec from an XFLR5 wing or plane XML export
-wingcad-gui examples/mk3_right.yaml                  # edit, preview and build in a window (or: wingcad gui)
-wingcad shortcut                                     # Start menu and desktop shortcut for the window
-```
+Each build goes into its own folder, `out/<name>/` by default, together with a copy of the spec and its
+airfoil files and a `<name>_parts.txt` list of the rods, axles, servos and printed parts the wing needs.
+Pieces are written standing up, with the span along +Z and the root end on the bed at Z = 0. Building
+into a folder that already holds a build keeps every part whose geometry and settings haven't changed, so
+editing one piece only rebuilds that piece (use `--rebuild` to build everything). STL parts are built in
+parallel, and STEP and SolidWorks builds run several parts at once when there are enough cores and memory.
 
-Output goes to `out/<name>/`. Pieces are written standing up: span along +Z, base end on the
-bed at Z = 0.
+`pieces.sides` chooses the right half (the default), the left half or both. The left half's files get
+`_left` after the spec name, and since the halves are mirror images, building both costs little more than
+building one.
 
-`pieces.sides` (the window's "Wing" buttons under Build) picks the wing halves: `right` (the default),
-`left` or `both`. The two are mirror images: the right half's files keep the plain names
-(`mk3_right_piece1.stl`), the left half's get `_left` after the spec name (`mk3_right_left_piece1.stl`).
-Every part is built once and written for each half, and a mirror image layer-checks the same, so `both` costs
-hardly more than one. Aileron parts and end caps come in both halves too. SolidWorks parts follow the same
-names: each is built as the left half, and the right half is that part mirrored about the Right Plane (a
-Mirror feature at the end of its tree, the built body deleted), so `both` builds each piece once. Builds from
-before this saved the left half under the plain name.
+### Coordinates and the spar
 
-Until this setting, every build was a left half under its plain name: X to the trailing edge, Y up and Z along
-the span make a left wing. A plain build now writes the true right half.
+Z runs along the span from the root face, X along the chord towards the trailing edge, and Y up, with the
+front spar centre at the origin. The spar is always straight (guide 1.1), so dihedral tilts the holes
+rather than the spar, and taper or dihedral bring the hole closer to the skin towards the tip. When the skin
+around a hole would be thinner than `spar.min_wall`, the build stops and reports the span, tip chord and
+dihedral range that would fit; the window shows the same on the Spar tab. In the section view you can drag
+the spar holes with the mouse (hold Shift to move both ways at once).
 
-A build into a folder that already holds one keeps the parts that haven't changed (their geometry, the
-settings that make them and wingcad itself), so changing one piece, or the aileron in one, only builds that
-piece again: the log says "unchanged since the last build, kept". STEP files are kept the same way, which saves
-minutes per piece, and so are SolidWorks parts, as long as the wing base part they are linked to is unchanged too
-(the base part is built again only when the wing's shape, holes or rib height change, and then every SolidWorks
-piece is built again; a change to the rib pattern keeps it and builds only the pieces again). The folder's `wingcad-built.json` records what was built; a file changed or replaced since
-is built again. `--rebuild` builds everything.
+### Airfoils
 
-In the window, double-click a piece in the list under Build (or pick it and press View part) to see its STL:
-a 3D view on one side, its print layers one by one on the other, with a slider through them. Extra outlines and
-holes, what fails the layer check, are drawn in red, and "Problem >" jumps from one failing layer to the next.
+`airfoil` (and `tip_airfoil`, to blend into another section towards the tip) accepts a library name
+(`ag35`, `clarky`, `e205`, `e214`, `e387`, `fx63137`, `mh32`, `mh45`, `mk3`, `rg15`, `s1223`, `s3021`,
+`sd7037`, `sd7062`), a generated NACA 4- or 5-digit section such as `naca2412` or `naca23012`, a Selig or
+Lednicer `.dat` file relative to the spec, or the name of an airfoil imported in the window.
 
-The STL parts (and their layer checks) are built at once, one worker process per part (`--jobs`, at most 4 by
-default; `--jobs 1` builds them one after another). Then the STEP files, several at once too: one part per two CPU
-cores (OpenCascade keeps two to three cores busy on one part), and only as many as the free memory holds (about
-2 GB each); `--jobs` sets the number here as well. On 4 cores that is 2 at once: MK3's three STEP pieces took 7 min
-instead of 8; with 8 or more cores the gain is bigger. The SolidWorks parts come last: while your SolidWorks
-session makes the wing base part, the build starts more SolidWorks sessions (one per CPU core but one, and only
-as many as the free memory holds, about 2 GB each), and then every session builds pieces at the same time.
-SolidWorks makes one feature at a time on one core, so this is where several cores help most. Those extra
-sessions close when the build is done; `--jobs 1` builds the pieces one after another in your session. While
-it builds, SolidWorks' view animation is switched off (entering each sketch otherwise waits half a second for the
-view to turn, which was over half of the base part's time) and your own speed is put back when the build ends. If
-a build is killed while the animation is off, the next build puts it back (or set it yourself under Tools >
-Options > System Options > View).
+### Multi-panel wings and root dihedral
 
-## The spec
-
-See `examples/mk3_right.yaml` (measured from the MK3 STLs) and `wingcad/spec.py` for every
-field and its default. Coordinates: Z along the span from the root face, X along the chord towards
-the trailing edge, Y up. The front spar centre is the origin and the spar is always straight;
-dihedral tilts the holes, not the spar.
-
-### Hole sizes
-
-Each hole is its rod's diameter plus `print_thickness` (1.0 mm by default): `spar.rod` 16 mm gives the
-guide's 17 mm spar hole, `aileron.axle` 3 mm the 4 mm axle hole. `spar.rear.rod` blank uses the front
-spar's. Specs from before this, which gave the hole diameters (`spar.diameter`, `axle_diameter`), load
-with the same holes.
-
-### Pieces that fit the printer
-
-The printer checks are off by default: new specs and the examples give no printer, and a build without one
-checks nothing against it (no warnings, no Printer column, no fit in the parts list). Tick "Check against my
-printer" on the Pieces tab, or set any of the fields below in the spec, to turn them on.
-
-`pieces.max_print_height` is the printer's build height. A build warns about any taller piece and names cuts
-that fit; the window's "Fit cuts to max print height" button (Pieces tab) sets them: the fewest pieces no
-taller than that, each counting its adjoining section, as even as the wing allows. A cut that would leave an
-aileron part too short or split the servo pocket moves to the nearest station that works, in 5 mm steps.
-
-`pieces.bed_x` and `bed_y` are the printer's bed (Bed X and Bed Y on the Pieces tab; leave both blank for no
-check). Every part's footprint is measured on its STL as written, standing as it prints. A part that fits
-only turned on the bed gets a note with the smallest turn that works ("fits the 256 x 256 mm bed turned 37
-deg"); one that fits no way round gets a warning. The window's Results list shows the same in its Printer
-column, red when a part is too tall or too big.
-
-### Parts list
-
-Every build writes `<name>_parts.txt` into the build folder and ends its log with the same list:
-
-* for each wing half: the front spar rod (diameter, root to tip; with both halves and no dihedral, also
-  as one rod through both), the rear spar rod and how far it goes into piece 1, the aileron axle
-  (diameter, socket to socket), each servo pocket's size and end, the end caps and their screw, and the
-  joiner's bend for a dihedral at the root;
-* every printed part of the build: which half, its height, its footprint and, when a printer is given, whether
-  it fits it.
-
-### Moving the spars in the section view
-
-The section under the planform takes the spar holes by the mouse: drag the front spar's hole and the Spar tab's
-position (x/c) and height (y/c) follow, worked out so the hole lands where it was dropped in that section (the
-spar is straight, so its place in the chord changes along the span). A drag moves along the section's chord
-line or square to it, whichever way the mouse went further, so one of the two changes at a time; hold Shift to
-move both ways. Along the chord, a spar on the camber line (blank height) stays on it. The rear spar's hole
-moves along the root chord line, setting its offset. Typing the numbers works as before.
-
-### Room for the spar
-
-Because the spar is straight, taper and dihedral bring its hole closer to the skin towards the tip
-(the guide assumes a straight spar, 1.1). `spar.min_wall` (2 mm by default: the hole's wall and the skin as two separate vase
-lines; MK3's tip has about 3 mm) is the thinnest skin allowed between any hole and the outside.
-`wingcad build` stops before building a wing that goes below it, and says what would fit: the span
-this taper reaches, the smallest tip chord at this span, and the dihedral range. The window shows
-the same on the Spar tab and shades the part of the planform where the wall is too thin. MK3's tip
-holds the spar with hardly any room: about -0.07 to 0.14 degrees of dihedral fit.
-
-Airfoils (`airfoil`, and `tip_airfoil` to blend to another section at the tip) can be:
-
-* a built-in library name: `clarky`, `e205`, `e214`, `e387`, `sd7037`, `sd7062`, `s3021`, `s1223`,
-  `fx63137`, `mh32`, `mh45`, `rg15`, `ag35`, `mk3` (coordinates from the UIUC airfoil database);
-* a NACA section, generated: `naca2412` (4-digit) or `naca23012` (5-digit, camber lines 210 to 250);
-* a Selig or Lednicer `.dat` file, relative to the spec file;
-* the name of an airfoil imported in the window ("My airfoils", kept in the settings folder,
-  `%APPDATA%\wingcad\airfoils`, not in the code folder).
-
-In the window, the `...` button next to an airfoil opens the picker: the library with a preview of
-each shape, the spar hole drawn to scale and a warning when it doesn't fit, a NACA box, and
-"Import .dat..." for your own files. A build folder always gets a copy of the airfoil files used.
-
-### Import from XFLR5
-
-Design and analyse the wing in XFLR5, then export it to XML (wing editor or plane: Export to XML)
-and export its airfoils as `.dat` files (airfoil design view: File > Export foil).
-`wingcad import-xflr5 wing.xml` (or the window's File > Import XFLR5) makes a new spec from it:
-
-* from XFLR5: span, chords, sweep (the leading-edge offsets), dihedral, twist (plus the wing's tilt
-  angle) as incidence, and the airfoils. Every section where the planform bends becomes a panel break
-  (see Multi-panel wings below); sections on a straight taper with their neighbours are merged. The
-  `.dat` files are found next to the XML or given with `--foil`, matched on their name, and copied into
-  My airfoils; NACA and library airfoils need no file. `--wing Elevator` picks another wing of a plane
-  export.
-* wingcad's defaults: spar, ribs, pieces (no cuts yet), ailerons, servo and caps. XFLR5 knows
-  nothing about printing, so set those on their tabs. The import ends with the spar room check.
-
-wingcad builds one straight spar through the whole wing, so a few things don't come across:
-
-* A wing whose dihedral changes partway out (polyhedral) is refused, naming where: the spar can't
-  bend. Import the panels as separate wings, or give every panel the same dihedral.
-* wingcad's dihedral keeps one spar straight across both halves and tilts the holes through the
-  sections, so only a small angle fits. If each half gets its own spar, set it to 0
-  and put the angle in `root_dihedral` instead.
-* Only the right half is imported. XFLR5 file versions from before the `<explane>` XML can't be read.
-
-### Multi-panel wings
-
-A wing can bend at panel breaks (`sections` in the spec, "Panel breaks" on the Wing tab). Each break
-is a span station with its chord, and if wanted its leading edge (`le`, mm behind the root's, before
-incidence), airfoil and incidence. Between breaks each panel tapers straight and the airfoil blends
-linearly; a blank airfoil or incidence carries on from the stations either side. `tip_le` sets the
-tip's leading edge the same way, so a swept wing needs no taper. The front spar stays straight
-through every panel, so check the spar room: a crank that sweeps the leading edge back moves the spar
-forward in the section.
+Panel breaks (`sections`) let the planform bend at given span stations, each with its own chord and
+optionally its leading edge position, airfoil and incidence. Between breaks each panel tapers straight
+and the airfoil blends linearly; `tip_le` sets sweep at the tip in the same way. The spar still runs
+straight through every panel, so check the spar room after adding a crank.
 
 ```yaml
 sections:
@@ -280,293 +162,112 @@ sections:
 tip_le: 45
 ```
 
-### Dihedral at the root
+`root_dihedral` puts the dihedral at the root joint instead: each half keeps its own straight spar, the
+two spars are joined by a bent joiner, and each root face is cut at half the angle (up to 20 degrees
+either way). Piece 1 is then printed tip end down. SolidWorks parts keep a square root face, which you
+cut yourself.
 
-`root_dihedral` ("Dihedral at the root" on the Wing tab) is the angle between the two halves, made
-at the root joint instead of along the span: each half keeps its own straight spar, and the two
-spars are joined by a joiner bent to that angle. Each root face is cut at half the angle (through
-the bottom edge for dihedral, the top edge for anhedral) so the faces meet flat. Piece 1 is then
-written tip end down, with the slanted root face as its last layers, and has no ribs in the short
-wedge at the root, so every layer stays one outline. SolidWorks parts keep a square root face; cut
-it there. Up to 20 degrees either way.
+### Import from XFLR5
 
-```yaml
-root_dihedral: 6
-```
+Export the wing or plane from XFLR5 to XML and its airfoils as `.dat` files, then run
+`wingcad import-xflr5 wing.xml` or use File > Import XFLR5 in the window. The spec takes span, chords,
+sweep, dihedral, twist and airfoils from XFLR5, with each bend in the planform becoming a panel break, and
+uses wingcad's defaults for everything to do with printing. Since wingcad builds one straight spar, a wing
+whose dihedral changes partway out is refused; import its panels as separate wings or give them all the
+same dihedral. Only the right half is imported, and XFLR5 files older than the `<explane>` format can't
+be read.
 
 ### Rib patterns
 
-Vase mode can only print ribs that run along the span or diagonally: a chordwise rib would be a
-flat slit inside one layer. Every pattern is built from diagonals at `angle` degrees either side of
-the span axis (at most 80). They cross at nodes that sit in columns along the span: one column
-`offset` mm behind the front spar, then a column every `front_pitch` mm ahead of it and every
-`rear_pitch` mm behind it. A diamond is twice the column spacing wide, so `10` gives the guide's
-20 mm squares; at 45° the cells are square. `origin_z` slides the pattern along the span.
+Vase mode can only print ribs that run along the span or diagonally, because a chordwise rib would be a
+flat slit inside a single layer. The grid patterns are built from diagonals at `angle` degrees either side
+of the span (at most 80), crossing at nodes that sit in columns: one column `offset` mm behind the front
+spar, then a column every `front_pitch` mm ahead of it and every `rear_pitch` mm behind it. A diamond is
+twice the column spacing wide, so a spacing of 10 gives the guide's 20 mm squares. `origin_z` shifts the
+whole pattern along the span.
 
-`ribs.pattern` picks what goes on top of the diagonals:
+* `diamond` uses the diagonals only.
+* `truss` (default) adds a spanwise rib along every node column (guide 1.3, figure 9).
+* `honeycomb` uses the same columns as cell corners, with spanwise walls `wall` mm long on alternate
+  columns joined by slanted walls; leaving `wall` blank gives regular hexagons at 60 degrees.
+* `freehand` takes your own straight ribs, drawn in the window's planform or listed in the spec as
+  `lines: [[x0, z0, x1, z1], ...]` (mm behind the front spar, mm from the root) with full-depth discs in
+  `pillar_discs: [[x, z, radius], ...]`. Editing a grid in the planform switches it to freehand.
+* `imported` reads a design from an ASCII DXF or an SVG file, drawn as the planform shows the wing (root
+  on the left, leading edge at the top, in mm). Lines, arcs, splines and paths become ribs and circles
+  become full-depth discs. The design is stored in the spec, and any piece more than 80 degrees from the
+  span is left out.
 
-| pattern | ribs |
-| --- | --- |
-| `diamond` | the diagonals only |
-| `truss` (default) | plus a spanwise rib along every node column (guide 1.3, figure 9) |
-| `honeycomb` | hexagonal cells instead: see below |
+Ribs reach `height_root` in from the skin, tapering to `height_tip`. They go full depth (from the skin
+to the camber split) inside `pillar_bands`, given as `[from, to]` mm behind the spar with `to: null`
+running to the trailing edge, and in discs of `pillar_node_radius` around the nodes on the
+`pillar_lines` stations. The window's presets (Truss, Diamond, Wide diamond from the MK3 part, Honeycomb)
+are good starting points.
 
-A honeycomb uses the same columns, with its nodes at the cell corners. Spanwise walls `wall` mm long
-sit on every node column, taking turns from one column to the next, and slanted walls at `angle`
-from the span join the end of each to the nearest wall ends on both neighbouring columns. A cell is
-twice the column spacing wide across its spanwise walls. `wall: null` (blank in the window) makes
-every wall as long as the slanted ones, so 60° gives regular hexagons; a longer `wall` stretches the
-cells along the span. Where `front_pitch` and `rear_pitch` differ, the two honeycombs meet on a
-spanwise rib along the `offset` column. Node discs (below) go around every corner on the node
-column nearest each `pillar_lines` station. Rib thickness, rib height, full-depth zones and the
-camber split are the same as for the other patterns.
+### Ailerons, servo pocket and end caps
 
-Ribs reach `height_root` in from the skin, tapering to `height_tip`. They go full depth (skin to
-camber split) in `pillar_bands`, `[from, to]` mm behind the spar (`to: null` runs to the TE), and in
-discs of `pillar_node_radius` around the nodes on the `pillar_lines` chord stations.
+With `aileron.enabled`, the wing gets a cove behind a straight hinge line and the aileron is built as
+separate parts (`A1`, `A2`...), split at the wing's cuts, with a round nose and a straight axle hole
+that runs on into the wing past each end. Where the cut-out ends inside a wing piece, the build log says
+to print that piece tip end down. `servo.enabled` adds a servo pocket at one end of the cut-out; specs
+where the pocket would break through the skin, hit the axle hole or not fit inside one piece are refused
+with the reason. `caps.enabled` builds the wing tip cap (`WC`) and, with ailerons, the aileron cap with
+its push-rod horn (`AC`). The caps print solid in plain PLA, so they are checked as closed solids instead
+of with the vase layer check.
 
-Presets, as starting points (the window's "Start from" menu, values in `RIB_PRESETS` in `spec.py`):
+[examples/tailplane.yaml](examples/tailplane.yaml) and [examples/fin.yaml](examples/fin.yaml) are starting
+points for a tail, with the elevator or rudder built as an aileron that starts at the root.
 
-| preset | layout |
-| --- | --- |
-| Truss | the defaults: truss at 45°, 20 mm columns ahead of the spar, 40 mm behind, full-depth nodes on lines 0, 80 and 200 mm |
-| Diamond | diamond, 10 mm columns (20 mm squares), no full-depth zones besides the TE |
-| Wide diamond | measured from the MK3 base part's STL: diamond, 25 mm columns (50 mm squares), node column 8.2 mm behind the spar, bands at -12 to 12, 70 to 82 and 160 mm to the TE |
-| Honeycomb | honeycomb at 60°, 10 mm columns (regular hexagons 20 mm across, 11.5 mm walls), full depth in 3 mm discs at the corners on lines 0, 80 and 200 mm |
+### SolidWorks parts
 
-The MK3 part also has a few ribs that go deep but not quite full depth around 60-70 mm behind the
-spar; the Wide diamond preset leaves those at normal rib height.
-
-#### Freehand ribs
-
-`pattern: freehand` builds your own straight ribs instead of a grid: `lines`, each
-`[x0, z0, x1, z1]` (mm behind the front spar, mm from the root), plus full-depth discs in
-`pillar_discs`, each `[x, z, radius]`, and the usual `pillar_bands`. The grid fields and
-`pillar_lines` are not used then (they stay in the file, so switching back to a grid finds them).
-A rib may run at most 80° from the span and must be at least 1 mm long; loading a spec checks this.
-Ribs can end anywhere, cross anything and run into the adjoining sections (they are only cut in the
-ribbed zones), and every layer stays one outline: the camber split keeps the upper and lower cuts
-apart, as for the grids.
-
-In the window you draw them in the planform. The row above it picks what the mouse does:
-
-| tool | |
-| --- | --- |
-| Section | click to move the section (as before) |
-| Move | drag a rib, or one of its ends (ends snap onto other ribs' ends), a disc, or the edge of a band; Delete removes the rib picked last |
-| Rib | drag to draw a rib |
-| Disc | click to add a full-depth disc, sized by Node disc radius |
-| Band | drag across the chord to add a full-depth band |
-| Erase | click a rib, disc or band to delete it (right-click does this with any tool) |
-
-The first edit on a grid switches the pattern to Freehand and copies the grid in as lines, and its
-node discs as discs, so you start from any preset or edited grid. Picking a preset under "Start
-from" while on Freehand replaces the ribs with a copy of that preset. A rib dragged past 80° is held
-there, with a note in the status line.
-
-#### Imported rib designs
-
-`pattern: imported` builds a rib design drawn in another program. On the Ribs tab, Import DXF or
-SVG... reads the file (a DXF saved as ASCII text, from any CAD program, or an SVG, e.g. from
-Inkscape). Draw it as the planform shows the wing: root on the left, leading edge at the top, in mm.
-Lines, polylines, arcs, splines, ellipses and paths become ribs (curves as runs of short straight
-pieces); circles become full-depth discs. Text, blocks and the like are skipped, and the status line
-names them.
-
-The design keeps its own shape in the spec (`drawing_lines`, `drawing_discs`, in the drawing's mm
-with y running down from its top edge, and `drawing_file` as a note), so the spec needs no other
-file. Three fields place it: `drawing_scale` (1 = as drawn), `drawing_x` (its top edge sits this far
-behind the front spar) and `drawing_z` (its left edge sits this far from the root). An import starts
-at 1:1 with its top left corner on the root's leading edge, or scaled to the span when it is less
-than half or more than twice as long; Fit to span scales it to run root to tip. The planform and
-section previews show it as you type. With the Move tool, drag the design in the planform to move all of it around
-the wing; the two placement fields follow (Ctrl+Z undoes).
-
-Pieces more than 80° from the span run along the chord, where vase mode can't print ribs: they are
-left out, and the Ribs tab and the build log say how many. Everything outside the wing is cut off
-as for any pattern. Editing ribs in the planform with the other tools switches to Freehand,
-starting from a copy of the design as it sits on the wing.
-
-Undo (the button, Edit > Undo or Ctrl+Z) steps back through every edit in the window: a field
-(one step per burst of typing), a tick box or choice, a rib edit, a dragged spar hole. It reaches
-back 100 edits, also past a save. Redo is Ctrl+Y (or Ctrl+Shift+Z).
-
-### Ailerons
-
-Set `aileron.enabled: true` (or tick Ailerons under Build in the window) and give `start` (mm from
-the root), `span`, and the aileron chord at each end, `chord_start` and `chord_end`, measured from the
-hinge line to the trailing edge. `hinge_line` sets how the hinge line runs: `chords` (default)
-through both chords, `te` parallel to the trailing edge (`chord_start` all along), or `square`
-straight along the span, perpendicular to the chord direction (set by `chord_start` at the inboard
-end). The shape follows the MK3 aileron and middle part STLs:
-
-* The aileron is the wing section behind a straight hinge line, plus a semicircular nose centred
-  mid-thickness on the hinge line (radius half the thickness there).
-* The wing keeps a cove around the nose, `gap` (2 mm) wider all round, and the cut-out runs
-  `end_gap` (5 mm) past each end of the aileron. Ribs keep a rib height clear of the cove.
-* A straight axle hole (`axle` 3 mm + `print_thickness` 1 mm = 4 mm) runs through the nose with one slit up to the skin,
-  like a spar hole, and on `socket` mm (30) into the wing past each end of the cut-out.
-* The aileron is split at the wing's cuts into parts `<name>_aileron1`, `_aileron2`..., with the
-  same sleeve and plug as the wing pieces.
-
-Every aileron part and every cut wing piece goes through the layer check. Where the cut-out ends
-inside a wing piece the trailing edge comes back at full chord in one layer, so the build log says to
-print that piece tip end down. STEP builds still write the wing pieces (with the cut-out) and skip
-the aileron parts.
-
-### Servo pocket
-
-Set `servo.enabled: true` (or tick Servo pocket on the Aileron tab) to cut a pocket for the aileron
-servo. It follows the MK3 middle part: a straight pocket along the span in the full-chord wing past
-one `end` of the aileron cut-out (`outboard` on MK3, or `inboard`), open at the cut-out face so the
-servo's shaft points at the aileron. Its section is a `width` x `height` box square to the chord line
-with a `cable_width` x `cable_height` cable notch centred on its front (hinge side) edge, placed from
-the axle: the front edge `axle_gap` behind the axle centre, the top edge `axle_drop` below it. It
-runs `depth` mm into the wing. The MK3 defaults (an EMAX ES08MA II) are 24 x 13 mm, 25 mm deep, a
-4 x 3.9 mm notch, 4 mm behind and 0.2 mm below the axle.
-
-As with a spar hole, ribs stop 0.05 mm short of the pocket and one thin slit runs from the middle of
-its top edge up through the skin. No rib crosses the gap between the axle hole and the pocket (that
-would give the pocket a second way out to the skin), and the camber split runs level through the
-pocket so full-depth ribs end on it from above and below. The spec is refused, with the reason, when
-the pocket would break through the skin or come within 0.5 mm of it, run into the axle hole or the
-wing ahead of the cove, or not fit inside one piece clear of its adjoining sections. Thin wings may
-only have room at the inboard end, or for a smaller servo.
-
-### Tail parts
-
-`examples/tailplane.yaml` and `examples/fin.yaml` are starting points for a tail: a symmetric
-NACA 0010, a 6 mm spar rod, no rear spar, and the elevator or rudder built as an aileron that starts
-at the root (`aileron.start: 0`), so its parts are named `aileron1`... The tailplane builds both
-halves (`pieces.sides: both`); join the elevator halves across the fuselage. The fin is one half.
-Where a control surface is thinner than two rib heights, its ribs run in to a sliver at the
-thickest point instead of the rib height.
-
-### End caps
-
-Set `caps.enabled: true` (or tick End caps under Build in the window) to build the two caps of MK3
-(parts 06 and 07) as well. Both are an end plate the size of the part's end plus `clearance` and
-`wall` all round, and a rim `depth` mm long that slides over the part's end, `clearance` clear of it.
-The MK3 defaults: 1 mm clearance, 1 mm wall, 4 mm rim.
-
-* `<name>_wing_cap` (piece `WC`) goes on the wing tip: a `wing_plate` (2 mm) plate with a
-  `screw_hole` (4 mm) on the spar centre, for the screw into the insert in the spar's end.
-* `<name>_aileron_cap` (piece `AC`, only with an aileron) goes on the aileron's end at the servo
-  (inboard without a servo pocket, as on MK3): an `aileron_plate` (1 mm) plate with the axle hole
-  through it, and a horn for the push rod under its lower edge, its tip `horn_from_te` (17.4 mm)
-  ahead of the trailing edge, `horn_depth` (8 mm) deep, `horn_width` (12.5 mm) wide at the cap,
-  a `horn_tip` (2.1 mm) round tip and `horn_thickness` (2 mm) along the span.
-
-The caps are built in their own frame, plate on the bed and rim up, X and Y as in the wing's section
-at that end. They print solid in an ordinary slicer (the wing cap on the tip in plain PLA), so they skip the
-vase layer check: the build, and `wingcad check` on a `*_cap` file, check that each is one closed
-solid instead. STEP builds write them too.
-
-Older specs still open: `lattice` loads as `truss`, `squares` as `diamond` (`square_pitch` was the
-diamond's width, so it becomes half that as the column spacing) and `mk3` as the Wide diamond preset.
-Saving writes the new names.
-
-## The window
-
-The Start menu shortcut, `wingcad-gui` or `wingcad gui spec.yaml` opens every spec field in tabs (Wing, Spar, Ribs,
-Aileron, End caps, Pieces, Advanced). On the Ribs tab, pick a pattern, start from a preset and edit any of its
-values: angle, column spacing, node column, full-depth bands and nodes, rib height, or draw your own
-ribs in the planform (see Freehand ribs). The preview redraws as you type, worked out in the
-background so the window never waits for it: the planform shows every rib, the full-depth zones, cuts
-and adjoining sections, and the section below it shows the slits at one span station (type the position
-in mm next to the slider, drag the slider or click the planform). The section view keeps one frame for
-the whole wing, so sections along the span compare at the same scale. The Spar tab shows how much room the straight spar has (see Room for the spar), and
-the window won't build while a hole comes closer to the skin than `spar.min_wall`.
-"Save spec" (Ctrl+S) writes the YAML only. "Save and build" (F5) also builds the pieces into a
-build folder, `<output folder>/<build name>` (blank output folder: `out` next to the spec; blank
-build name: the spec name). The folder gets a copy of the spec and its airfoil files beside the
-STL and STEP files, so each build keeps a record of what it was made from; building into a folder
-that already holds a build asks before replacing its files. The build runs in the background, so the window
-stays usable; the Output tick boxes pick any mix of STL, STEP and (only where SolidWorks is installed)
-SLDPRT, and the Ailerons box next to it
-cuts the ailerons out and builds them too (sizes on the Aileron tab; the first tick fills in a
-starting aileron). While it runs, the strip along the
-bottom shows the piece and step it is on (building STL, layer check, then for STEP: shaping the
-cutters, cutting ribs and slits, writing the file), a progress bar, the time so far and a rough time
-left; the window title shows the percentage, so it is visible on the taskbar. A table under the
-Build box fills in per piece: STL time, layer check pass or FAIL, STEP time and any slit bits the
-STEP could not cut. When the build ends the window beeps (and on Windows flashes its taskbar
-button if it is in the background). Stop cancels the build.
-
-Theme picks Light, Dark or "Same as Windows" (the default, which follows the Windows app colour
-setting and switches when it changes). Dark mode covers the menu bar (drawn by the window itself,
-since the Windows one cannot change colour), the forms, the log, the previews and, on Windows 10 and
-11, the title bar. Alt plus a menu's first letter opens it.
-
-The window remembers the last specs (File > Open recent), the Output choice, the theme and its size, in
-`%APPDATA%\wingcad` (`~/.config/wingcad` on Linux), never in the code folder.
-
-Needs tkinter, which the python.org installers include, and matplotlib (`pip install -e ".[gui]"`).
+`--sldprt` (Windows with SolidWorks) builds each wing piece as a native part with a full feature tree,
+following the guide's recipe. Every piece is linked to a `<wing>_base.SLDPRT` saved alongside it, so keep
+the files together. Right halves are the left-half part mirrored at the end of its tree. Aileron parts and
+end caps are skipped. `tools/sw_build.py examples/mk3_right.yaml --piece 1 --out out/sw` builds one piece
+and also saves SolidWorks' own STEP and STL exports of it; check that STL rather than the STEP, whose
+trailing-edge edges `wingcad check` can't slice.
 
 ## Checking results
 
-* `wingcad build` runs the layer check on every piece: it reads back the STL it just wrote, slices
-  at 0.2 mm and fails if any layer has more than one outline or a hole bigger than 0.5 mm². It checks
-  the file rather than the exact part because an STL stores its corners less precisely, which can
-  matter where slits meet. `wingcad check part.stl` runs the same check on an STL.
-* `wingcad check part.step` runs the same check on a STEP file by cutting the exact geometry at
-  every layer, on every CPU core (`--jobs` to choose, at most 8 by default; each holds a copy of the
-  part): an MK3 piece takes about 6 min on 4 cores. `--every 2` checks every 2nd layer only.
-  `--fast` checks a mesh of the STEP made to within 0.01 mm instead: the same layers in seconds (pull
-  requests use it in CI; the exact check runs on every merge).
-* `wingcad compare part.step part.stl` compares the section area of a STEP piece and its STL at 60
-  heights (within 0.5%): a cut that went wrong in OpenCascade shows there in a minute (`--fast`: seconds).
-* `tools/preview.py part.stl preview.png` draws a few layers and a planform map of the slits.
-* `tools/compare_reference.py` compares a generated piece's skin with a reference STL.
-* `wingcad build spec.yaml --sldprt` (Windows with SolidWorks, `pip install -e ".[solidworks]"`; the
-  installers include it) also builds each wing piece as a native SolidWorks part with a feature tree,
-  following the guide's recipe (`wingcad/backends/solidworks.py`), and saves `<piece>.SLDPRT` next to
-  the STL (for each half `pieces.sides` asks for, named as the STLs); the last piece stays open in SolidWorks. Every piece starts from `<wing>_base.SLDPRT`, the
-  wing base part saved next to them that holds all the lofts (linked: keep it with the pieces). It
-  starts SolidWorks if it isn't open, and more sessions to build the pieces at the same time (see above).
-  MK3 took about 4 min one piece after another: the base part, then under a minute a piece. Aileron parts and end caps are skipped, and pieces after the first sit at their place along
-  the span. `tools/sw_build.py examples/mk3_right.yaml --piece 1 --out out/sw` builds one piece the same
-  way and also saves SolidWorks' STEP and STL exports of it. That STEP export has loose trailing-edge
-  edges that `wingcad check` can't slice; check its STL instead.
-* `tools/fuzz.py --count 40 --seed 7` builds random wings (airfoils, chords, taper, incidence, panel
-  breaks, rib presets, spar sizes, ailerons) to STL and layer-checks them; failing specs are kept for a rerun.
-* GitHub Actions (`.github/workflows/ci.yml`) runs in three tiers:
-  * every PR and push to main: `pytest`, then `mk3_right` and four variants (aileron with end caps,
-    servo pocket, freehand ribs, honeycomb) built to STL with `wingcad check` on every file;
-  * PRs that change the geometry, the STEP backend, the checks or the pinned versions, and every
-    push to main: `ci/step_test.yaml` (two short pieces with a plug, sleeve, rear spar end, pillars,
-    a panel break, aileron cut-out and servo pocket) to STL and STEP, the STEP layer-checked and compared with the
-    STL; a build that left slit bits out fails;
-  * nightly when main changed: `tools/fuzz.py` on 4 runners; Sundays also every MK3 piece to STEP
-    on its own runner with the full check. Any tier runs by hand: Actions > CI > Run workflow.
-  A failed job keeps its build outputs for 3 days under the run's Artifacts (passing runs keep none, to save
-  artifact storage); Actions > Clean up artifacts deletes every stored artifact at once.
-* CI and both installers install the versions in `ci/constraints.txt`. A new OpenCascade can change
-  how booleans behave (8.0 broke the old one-boolean STEP cut), so upgrade them in a PR of their own.
+`wingcad build` reads back every STL it writes, slices it at 0.2 mm and fails if any layer has more than
+one outline or a hole larger than 0.5 mm². It checks the file rather than the in-memory part because an
+STL stores corners less precisely, which can matter where slits meet. `wingcad check part.step` runs the
+same check on the exact STEP geometry (an MK3 piece takes about 6 minutes on 4 cores, or seconds with
+`--fast`), and `wingcad compare` compares the section area of a STEP piece with its STL at 60 heights to
+catch a cut that went wrong in OpenCascade.
 
-## Status
+The [tools](tools) folder holds a few more scripts: `preview.py part.stl preview.png` draws some layers and
+a planform map of the slits, `compare_reference.py` compares a piece's skin with a reference STL, and
+`fuzz.py --count 40 --seed 7` builds and checks random wings, keeping any that fail for a rerun.
 
-* MK3 base part: generated skin matches the SolidWorks export to a median of 0.06-0.10 mm.
-* STL: a 300-400 mm piece builds in about 6 s and passes the layer check.
-* STEP: built the way the guide builds the part in SolidWorks: each rib zone's ribs are one extruded
-  body, combined with the wing and cut to rib height as a whole, then subtracted with the holes in two
-  booleans. An MK3 piece takes 2-3 min on a 4-core machine. A cutting failure falls back to batches
-  and names any slit bits it had to skip.
+## Continuous integration and releases
 
-* Ailerons (guide 1.6) go to STL and STEP, like the wing pieces and end caps. SolidWorks
-  (`--sldprt`) builds only the wing pieces.
+GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `pytest` on every pull request
+and push to main, builds `mk3_right` and four variants to STL and checks every file. Changes to the
+geometry, the STEP backend, the checks or the pinned versions also build
+[ci/step_test.yaml](ci/step_test.yaml) to STEP and check and compare it. A nightly run fuzzes random wings
+when main has changed, and on Sundays every MK3 piece is built to STEP and fully checked. Any tier can be
+started by hand from Actions > CI > Run workflow. CI and both installers use the versions pinned in
+[ci/constraints.txt](ci/constraints.txt); upgrade those in a pull request of their own, since a new
+OpenCascade can change how booleans behave.
+
+Every merge to main rebuilds and tests both installers and replaces the dev pre-release. To make a
+release, raise the version in `pyproject.toml` and `wingcad/__init__.py` and add a section to
+[CHANGELOG.md](CHANGELOG.md) in a pull request, merge it, then tag that commit `v<version>` and push the
+tag.
 
 ## Licence
 
-wingcad is MIT licensed (see [LICENSE](LICENSE)): free to use, change and share, including commercially,
-as long as the copyright notice stays with it. The parts you build with it are yours.
+wingcad is MIT licensed (see [LICENSE](LICENSE)): you are free to use, change and share it, including
+commercially, as long as the copyright notice stays with it. The parts you build with it are yours.
 
 The installers bundle other open-source software under its own licences, listed in full in
-`THIRD-PARTY-NOTICES.txt` in the install folder (written by `installer/notices.py`). Two of them are
-LGPL-2.1: GEOS (inside shapely) and, in the full installer, OpenCascade.
+`THIRD-PARTY-NOTICES.txt` in the install folder. Two of them are LGPL-2.1: GEOS (inside shapely) and, in
+the full installer, OpenCascade.
 
-The library airfoils come from the UIUC Airfoil Coordinates Database, and the MK3 example and airfoil
-from the DroneTeam's MK3 wing, published with their permission: see `wingcad/airfoils/SOURCES.txt`.
+The library airfoils come from the UIUC Airfoil Coordinates Database, and the MK3 example and airfoil from
+the DroneTeam's MK3 wing, published with their permission (see
+[wingcad/airfoils/SOURCES.txt](wingcad/airfoils/SOURCES.txt)).
 
 ## Credits
 
