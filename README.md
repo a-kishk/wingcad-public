@@ -1,32 +1,21 @@
 # wingcad
 
 Turns a wing spec (airfoil, span, taper, spars) into print-ready wing pieces for vase-mode
-("spiralize outer contour") printing in LW-PLA. It follows Ali Kishk's SolidWorks
+("spiralized outer contours") printing in LW-PLA. It follows Ali Kishk's SolidWorks
 method, the Wing Design Guide (*Designing a New Internal Rib Structure For Lightweight UAV
 Fixed-Wings – An Instructional Manual*, [docs/wing-design-guide.pdf](docs/wing-design-guide.pdf)),
-but builds the geometry directly in code. Section numbers below ("guide 1.4") are that guide's.
+but builds the geometry directly in code. Section numbers referenced below are the guide's.
 
-Ailerons (guide 1.6), the servo pocket (1.7) and the end caps are optional; aileron parts are STL
+Ailerons (guide 1.6), the servo pocket (1.7) and the end caps are optional; aileron parts come out as STL
 only for now.
 
-## What it makes
+## General principle
 
 Every step in the design guide serves one rule: **each print layer must be a single closed
 outline with no holes**, so the slicer can print it as one continuous extrusion. wingcad builds
 each piece as a solid body with thin slits cut in from the skin; the slicer prints every slit as
-a double-walled rib.
+a double-walled rib. The instructional manual details these design choices, and show you how to do this by hand in solidworks. 
 
-| Guide step | In wingcad |
-| --- | --- |
-| 1.1 Wing separation | `pieces.cuts`; each piece keeps the 20 mm adjoining section past its cut |
-| 1.2 Adjoining sections | tip side: plain solid sleeve. Base side: plug shrunk by 1 mm, ribbed like the rest |
-| 1.3 Ribs | `ribs.pattern` (see below). Thin feature 0.1 mm |
-| 1.4 Rib height (boundary cuts) | ribs reach `height_root` (5 mm) in from the skin, tapering to `height_tip` (2.5 mm). Full depth in the pattern's pillars and wherever the airfoil is thinner than two ribs (near the TE) |
-| 1.4 Spar holes | hole through the body, ring 0.05 mm larger through the ribs, one 0.1 mm slit from the hole up through the skin. Rear spar only in the base piece, `depth` mm deep |
-| 1.5 Combining | 0.05 mm camber split along a line through the LE, every hole centre and the TE |
-| 1.6 Aileron design | `aileron` (off by default): cut out of the wing with a cove around its round nose, built as parts of its own, see below |
-| 1.7 Servo placement | `servo` (off by default): a pocket behind the hinge axle at one end of the aileron cut-out, see below |
-| End caps (not in the guide) | `caps` (off by default): a cap on the wing tip and one on the aileron with the push-rod horn, see below |
 
 ## Install on Windows (installer)
 
